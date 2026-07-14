@@ -451,16 +451,16 @@ async function identifyCard(base64, mediaType){
   const apiKey = getApiKey();
   if(!apiKey){ throw new NoApiKeyError('APIキーが未設定です'); }
 
-  const list = CARDS.map(c => `${c.id} :: ${c.jp}（${c.en}）`).join('\n');
-  const instructions = `あなたはタロットカード画像の判定システムです。添付画像に写っているカード1枚が、下のリストのどれに該当するか判定してください。
+  const list = CARDS.map((c, i) => `${i}: ${c.jp} / ${c.en}`).join('\n');
+  const instructions = `あなたはタロットカード画像の判定システムです。添付画像に写っているカード1枚が、下のリストの何番に該当するか判定してください。
 
-リスト:
+リスト(番号: 日本語名 / 英語名):
 ${list}
 
 必ず次のJSON形式のみで回答してください。前置き・説明・コードブロック記号は一切不要です。
-{"id": "<リスト内のidを正確に1つ>", "confidence": "high"|"medium"|"low"}
+{"index": <該当する番号を1つだけ整数で>, "confidence": "high"|"medium"|"low"}
 
-該当するカードが判断できない場合は {"id": null, "confidence": "low"} としてください。`;
+該当するカードが判断できない場合は {"index": null, "confidence": "low"} としてください。`;
 
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
@@ -489,12 +489,18 @@ ${list}
   const data = await res.json();
   const textBlocks = (data.content || []).filter(b => b.type === "text").map(b => b.text).join("");
   const clean = textBlocks.replace(/```json|```/g, "").trim();
+  let parsed;
   try{
-    return JSON.parse(clean);
+    parsed = JSON.parse(clean);
   }catch(e){
     console.error("JSON parse failed. Raw text was:", textBlocks);
     throw new Error("判定結果の解析に失敗しました");
   }
+  const idx = parsed.index;
+  if(idx === null || idx === undefined || !CARDS[idx]){
+    return {id: null, confidence: parsed.confidence || 'low'};
+  }
+  return {id: CARDS[idx].id, confidence: parsed.confidence || 'medium'};
 }
 
 let currentCard = null;
